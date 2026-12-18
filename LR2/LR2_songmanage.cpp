@@ -279,8 +279,12 @@ void LoadIRDerivedRecord(sqlite3* sql, SONGDATA& sd) {
 			myIRbest.clear_ex = std::max(localbest.clear_ex, clear_ex);
 			myIRbest.complete = std::max(localbest.complete, complete);
 
-			// total_notes can be zero
-			myIRbest.total_notes = std::max(localbest.total_notes, totalnotes);
+			// prefer localbest total_notes and try to ignore karinotes as it is inflated
+			// minbp < 0 in most cases indicates that total_notes is karinotes
+			if (localbest.minbp < 0)
+				myIRbest.total_notes = totalnotes > 0 ? totalnotes : localbest.total_notes;
+			else
+				myIRbest.total_notes = localbest.total_notes > 0 ? localbest.total_notes : totalnotes;
 
 			int stat_score;
 			if (myIRbest.total_notes > 0)
