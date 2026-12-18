@@ -237,9 +237,11 @@ bool ParseTextCommand(BMSMETA& meta, CSTR& line) {
 	if (GetStringBodyStr(&line, "#BACKBMP", &meta.backBMPpath)) return true;
 	return false;
 }
+} // namespace
 
 // IR Records are locally compared and updated to the original record in lr2.
 void LoadIRDerivedRecord(sqlite3* sql, SONGDATA& sd) {
+	sd.myIRbest.reset();
 	const char* sqlQuery = "SELECT clear, perfect, great, good, bad, poor, totalnotes, maxcombo, minbp, "
 		"rank, rate, clear_db, clear_sd, clear_ex, op_best, rseed, complete "
 		"FROM imported_score WHERE hash = ?";
@@ -251,7 +253,7 @@ void LoadIRDerivedRecord(sqlite3* sql, SONGDATA& sd) {
 		if (stepResult == SQLITE_ROW) {
 
 			STATUS myIRbest;
-			const STATUS& mybest = sd.mybest;
+			const STATUS& localbest = sd.mybest;
 
 			int clear = sqlite3_column_int(stmt, 0);
 			int perfect = sqlite3_column_int(stmt, 1);
@@ -271,13 +273,25 @@ void LoadIRDerivedRecord(sqlite3* sql, SONGDATA& sd) {
 			int rseed = sqlite3_column_int(stmt, 15);
 			int complete = sqlite3_column_int(stmt, 16);
 
-			int stat_score = (good + great * 2 + perfect * 4) * 50000ULL / totalnotes;
+			myIRbest.clear = std::max(localbest.clear, clear);
+			myIRbest.clear_db = std::max(localbest.clear_db, clear_db);
+			myIRbest.clear_sd = std::max(localbest.clear_sd, clear_sd);
+			myIRbest.clear_ex = std::max(localbest.clear_ex, clear_ex);
+			myIRbest.complete = std::max(localbest.complete, complete);
+
+			// total_notes can be zero
+			myIRbest.total_notes = std::max(localbest.total_notes, totalnotes);
+
+			int stat_score;
+			if (myIRbest.total_notes > 0)
+				stat_score = (good + great * 2 + perfect * 4) * 50000ULL / myIRbest.total_notes;
+			else stat_score = 0;
 			int stat_exscore = perfect * 2 + great;
 			if (!minbp) {
 				minbp = bad + poor;
 			}
 
-			if (stat_exscore > mybest.stat_exscore)
+			if (stat_exscore > localbest.stat_exscore)
 			{
 				myIRbest.stat_pgreat = perfect;
 				myIRbest.stat_great = great;
@@ -294,47 +308,37 @@ void LoadIRDerivedRecord(sqlite3* sql, SONGDATA& sd) {
 			}
 			else
 			{
-				myIRbest.stat_pgreat = mybest.stat_pgreat;
-				myIRbest.stat_great = mybest.stat_great;
-				myIRbest.stat_good = mybest.stat_good;
-				myIRbest.stat_bad = mybest.stat_bad;
-				myIRbest.stat_poor = mybest.stat_poor;
+				myIRbest.stat_pgreat = localbest.stat_pgreat;
+				myIRbest.stat_great = localbest.stat_great;
+				myIRbest.stat_good = localbest.stat_good;
+				myIRbest.stat_bad = localbest.stat_bad;
+				myIRbest.stat_poor = localbest.stat_poor;
 
-				myIRbest.rank = mybest.rank;
-				myIRbest.rate = mybest.rate;
-				myIRbest.rseed = mybest.rseed;
-				myIRbest.op_best = mybest.op_best;
-				myIRbest.stat_exscore = mybest.stat_exscore;
-				myIRbest.stat_score = mybest.stat_score;
+				myIRbest.rank = localbest.rank;
+				myIRbest.rate = localbest.rate;
+				myIRbest.rseed = localbest.rseed;
+				myIRbest.op_best = localbest.op_best;
+				myIRbest.stat_exscore = localbest.stat_exscore;
+				myIRbest.stat_score = localbest.stat_score;
 			}
-			
-			myIRbest.clear = std::max(mybest.clear, clear);
-			myIRbest.clear_db = std::max(mybest.clear_db, clear_db);
-			myIRbest.clear_sd = std::max(mybest.clear_sd, clear_sd);
-			myIRbest.clear_ex = std::max(mybest.clear_ex, clear_ex);
-			myIRbest.complete = std::max(mybest.complete, complete);
 
-			// total_notes can be zero
-			myIRbest.total_notes = std::max(mybest.total_notes, totalnotes);
-
-			// STATUS.clear == 5 means full combo
-			myIRbest.minbp = myIRbest.clear == 5 ? std::min(mybest.minbp, minbp) : minbp;
-			myIRbest.stat_maxcombo = myIRbest.clear == 5 ? totalnotes : std::max(mybest.stat_maxcombo, maxcombo);
+			if (localbest.minbp < 0) myIRbest.minbp = minbp;
+			else if (minbp < 0)      myIRbest.minbp = localbest.minbp;
+			else                     myIRbest.minbp = std::min(localbest.minbp, minbp);
+			myIRbest.stat_maxcombo = myIRbest.clear == 5 ? myIRbest.total_notes : std::max(localbest.stat_maxcombo, maxcombo);
 
 			// ignore playcounts
-			myIRbest.playcount = mybest.playcount;
-			myIRbest.clearcount = mybest.clearcount;
-			myIRbest.failcount = mybest.failcount;
+			myIRbest.playcount = localbest.playcount;
+			myIRbest.clearcount = localbest.clearcount;
+			myIRbest.failcount = localbest.failcount;
 
-			myIRbest.op_history = mybest.op_history;
+			myIRbest.op_history = localbest.op_history;
 			sd.myIRbest = myIRbest;
 		}
 
 		sqlite3_finalize(stmt);
 	}
 }
-
-} // namespace
 
 void COPY_SONGDATA(SONGDATA *self, SONGDATA *other){
 	self->title = other->title;
@@ -564,8 +568,11 @@ int CMP_SongDataByScore(const void *p1, const void *p2) {
 		return s1->folderType - s2->folderType;
 	}
 
-	return ((s1->mybest.total_notes) ? s1->mybest.stat_exscore * 10000 / s1->mybest.total_notes * 2 : 0)
-		 - ((s2->mybest.total_notes) ? s2->mybest.stat_exscore * 10000 / s2->mybest.total_notes * 2 : 0);
+	const STATUS& b1 = s1->myIRbest.has_value() ? *s1->myIRbest : s1->mybest;
+	const STATUS& b2 = s2->myIRbest.has_value() ? *s2->myIRbest : s2->mybest;
+
+	return ((b1.total_notes) ? b1.stat_exscore * 10000 / b1.total_notes * 2 : 0)
+		 - ((b2.total_notes) ? b2.stat_exscore * 10000 / b2.total_notes * 2 : 0);
 }
 
 int CMP_SongDataByRivalScore(const void *p1, const void *p2) {
@@ -1112,7 +1119,6 @@ int GetSongData(CSTR songMD5, SONGDATA *song, sqlite3 *sql, SONGSELECT *ss) {
 			song->mybest.op_best = sqlite3_column_int(stmt, 50);
 			song->mybest.rseed = sqlite3_column_int(stmt, 51);
 			song->mybest.complete = sqlite3_column_int(stmt, 52);
-			LoadIRDerivedRecord(sql, *song);
 
 			besthash = SQL_GetColumn(46, stmt);
 			if (isSameScoreHash(&song->mybest, &ss->playerPassMD5, &song->hash, &besthash)) {
@@ -1131,6 +1137,7 @@ int GetSongData(CSTR songMD5, SONGDATA *song, sqlite3 *sql, SONGSELECT *ss) {
 				song->mybest.minbp = -1;
 				song->mybest.total_notes = sqlite3_column_int(stmt, 26);
 			}
+			LoadIRDerivedRecord(sql, *song);
 		}
 		ret = 1;
 	}
@@ -1786,7 +1793,6 @@ int SearchCourseFromDB(sqlite3 *sql, SONGSELECT *ss, int keys, int multistagemod
 		song.mybest.op_best = sqlite3_column_int(pStmt, 26);
 		song.mybest.rseed = sqlite3_column_int(pStmt, 27);
 		song.mybest.complete = sqlite3_column_int(pStmt, 28);
-		LoadIRDerivedRecord(sql, song);
 
 		str = SQL_GetColumn(22, pStmt);
 		if (isSameScoreHash(&song.mybest, &ss->playerPassMD5, &song.hash, &str)) {
@@ -1801,6 +1807,7 @@ int SearchCourseFromDB(sqlite3 *sql, SONGSELECT *ss, int keys, int multistagemod
 			song.mybest.minbp = -1;
 			song.mybest.total_notes = 0;
 		}
+		LoadIRDerivedRecord(sql, song);
 
 		COPY_SONGDATA(&ss->prevList[ss->prevListCount], &song);
 		ss->prevListCount++;
@@ -1881,11 +1888,9 @@ int LoadBmsListFromDB(CSTR query, sqlite3 *sql, SONGSELECT *ss, int *difficulty,
 			for (int i = 0; i < ss->prevListCount; i++) {
 				CSTR query(1024);
 				if (ss->prevList[i].tag.isDiff("(null)") && ss->prevList[i].tag.length() >= 5) {
-					// Add IR scores in folder stats.
 					query = sqlite3_snprintf(1024, buf,
 						"SELECT * FROM song "
 						"LEFT JOIN score ON song.hash = score.hash "
-						"LEFT JOIN imported_score ON song.hash = imported_score.hash AND score.hash IS NULL "
 						"WHERE %s", ss->prevList[i].tag.body);
 					if (query.findStrPos("__NEWSONG__") > -1) {
 						query = sqlite3_snprintf(1024, buf, "SELECT * FROM song LEFT JOIN score ON song.hash = score.hash WHERE adddate > %d", GetNowUnixtime() - ss->titleflash * 3600);
@@ -1893,11 +1898,9 @@ int LoadBmsListFromDB(CSTR query, sqlite3 *sql, SONGSELECT *ss, int *difficulty,
 					LoadFolderDataFromDB(query, &ss->prevList[i], sql, *difficulty, *key, sort, ss->prevList[i].level, &ss->filter, 1);
 				}
 				else {
-					// Add IR scores in folder stats.
 					query = sqlite3_snprintf(1024, buf,
 						"SELECT * FROM song "
 						"LEFT JOIN score ON song.hash = score.hash "
-						"LEFT JOIN imported_score ON song.hash = imported_score.hash AND score.hash IS NULL "
 						"WHERE parent = \'%s\'", AssignCRC32(ss->prevList[i].filepath).body);
 					LoadFolderDataFromDB(query, &ss->prevList[i], sql, *difficulty, *key, sort, 0, &ss->filter, 0);
 				}
@@ -2353,7 +2356,6 @@ int LoadFilteredBmsListFromDB(CSTR query, sqlite3 *sql, SONGSELECT *ss, int *dif
 						song.mybest.op_best = sqlite3_column_int(pStmt, 50);
 						song.mybest.rseed = sqlite3_column_int(pStmt, 51);
 						song.mybest.complete = sqlite3_column_int(pStmt, 52);
-						LoadIRDerivedRecord(sql, song);
 
 						if (isRival) {
 							song.folderType = 5;
@@ -2398,6 +2400,7 @@ int LoadFilteredBmsListFromDB(CSTR query, sqlite3 *sql, SONGSELECT *ss, int *dif
 							song.mybest.minbp = -1;
 							song.mybest.total_notes = sqlite3_column_int(pStmt, 26);
 						}
+						LoadIRDerivedRecord(sql, song);
 					}
 					if (lastFolder.isDiff(song.folder) || lastKeymode != song.keymode) {
 						for (int i = count - 1; i >= 0; i--) {

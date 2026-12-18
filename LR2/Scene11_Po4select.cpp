@@ -74,6 +74,7 @@ int ProcI_PO4Select(game *g, sqlite3 *sql) { //not tested
 				if (GetTimeLapse(411, &g->timer1) >= g->skstruct.event_STARTINPUT[5]) {
 					if (g->gameplay.isAutoplay == 0 && g->config.play.autojudge == 0 && g->gameplay.player[PLAYER_1].exscore > 0) {
 						SaveResult(g, sql);
+						LoadIRDerivedRecord(sql, g->sSelect.bmsList[g->sSelect.cur_song]);
 						g->po4flagSceneEnd = 0;
 					}
 					g->gameplay.isAutoplay = 0;

@@ -2301,6 +2301,7 @@ int ProcE_Play(game* g, sqlite3* sql) {
 	}
 	else if (g->gameplay.player[PLAYER_1].judgecount[3] + g->gameplay.player[PLAYER_1].judgecount[4] + g->gameplay.player[PLAYER_1].judgecount[5] != 0) {
 		SaveResult(g, sql);
+		LoadIRDerivedRecord(sql, g->sSelect.bmsList[g->sSelect.cur_song]);
 	}
 	else if (!g->config.play.m_isLunaris && g->config.play.battle != OPTION_BATTLE_BATTLE) {
 		g->procSelecter = SCENE_SELECT;
@@ -2312,6 +2313,7 @@ int ProcE_Play(game* g, sqlite3* sql) {
 	}
 	else if ((g->gameplay.player[PLAYER_2].judgecount[3] + g->gameplay.player[PLAYER_2].judgecount[4] + g->gameplay.player[PLAYER_2].judgecount[5] != 0) || g->config.play.battle != OPTION_BATTLE_BATTLE) {
 		SaveResult(g, sql);
+		LoadIRDerivedRecord(sql, g->sSelect.bmsList[g->sSelect.cur_song]);
 	}
 	else {
 		g->procSelecter = SCENE_SELECT;

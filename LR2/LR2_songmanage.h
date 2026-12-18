@@ -7,6 +7,8 @@
 // loading-screen feedback without having to recognise the SQL text.
 enum class ReloadProgress { None, FolderPass, SongPass };
 
+void LoadIRDerivedRecord(sqlite3* sql, SONGDATA& sd);
+
 void COPY_SONGDATA(SONGDATA *self, SONGDATA *other);
 int InitSongData(SONGDATA * song);
 
